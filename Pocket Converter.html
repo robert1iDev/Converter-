@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pocket Converter</title>
+<meta name="claude:search" content="A file converter for documents, Excel, Access, images and music. You pick files, choose the new format and save the result; conversion happens on your own device. Clean single-column tool with a drop area.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light;box-sizing:border-box;--bg:#fff;--card:#fff;--soft:#f5f7fa;--ink:#14213a;--mute:#5a6579;--line:#dde2ea;--go:#1849a9;--goink:#fff;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0f1520;--card:#161e2c;--soft:#1b2435;--ink:#e9eef7;--mute:#9da9bd;--line:#2b364a;--go:#8ab0ff;--goink:#0b1630}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "IBM Plex Sans",system-ui,sans-serif}
+header{border-bottom:1px solid var(--line)}
+header div,main,footer{max-width:52rem;margin:auto;padding:1rem 1.25rem}
+header div{display:flex;justify-content:space-between;align-items:center;gap:1rem;font-weight:600}
+main{padding-top:2rem}
+h1{margin:0 0 .25rem;font-size:1.75rem;font-weight:600;letter-spacing:-.015em}
+h2{font-size:1rem;font-weight:600;margin:2rem 0 .75rem}
+p{margin:.25rem 0;color:var(--mute)}
+button,select{font:inherit;font-weight:500;padding:.55rem .9rem;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--go)}
+button:disabled{opacity:.5}
+:focus-visible{outline:2px solid var(--go);outline-offset:2px}
+.row{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem}
+.row button{background:var(--go);border-color:var(--go);color:var(--goink)}
+#drop{display:block;margin-top:2rem;padding:2.5rem 1rem;border:1.5px dashed var(--line);border-radius:8px;text-align:center;background:var(--soft);cursor:pointer;color:var(--mute)}
+#drop strong{color:var(--ink);font-weight:600}
+#drop:hover,#drop:focus-within,#drop.on{border-color:var(--go)}
+#drop input{position:absolute;opacity:0;width:1px;height:1px}
+.f{border:1px solid var(--line);border-radius:8px;padding:1rem;margin:.75rem 0;overflow-wrap:anywhere;background:var(--card)}
+footer{border-top:1px solid var(--line);margin-top:2rem;font-size:.85rem}
+[hidden]{display:none!important}
+.boxes{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:.9rem .5rem;align-items:stretch}
+.boxes select{width:100%;min-width:0;padding:.8rem .5rem;border:2px solid var(--go);font-weight:600}
+.big,#drop{display:block;margin:0;min-height:15rem;padding:1rem .6rem;border:2px solid var(--line);border-radius:10px;background:var(--soft);text-align:center;color:var(--mute);overflow-wrap:anywhere}
+#drop{border-style:dashed;border-color:var(--go)}
+.arrow{align-self:center;font-size:1.6rem;color:var(--go)}
+#names{display:block;margin-top:.8rem;white-space:pre-line;color:var(--ink)}
+#out .f{padding:.6rem;text-align:left}
+#out .row button{width:100%}
+#list:not(:empty){margin-top:-.5rem}
+#out:has(.f) #empty{display:none}
+</style>
+</head>
+<body>
+<header><div><span>Pocket Converter</span><button id="theme" type="button"></button></div></header>
+<main>
+<h1>Convert your files</h1>
+<p>Your files are converted on your device and are not uploaded.</p>
+<h2>Choose from and to</h2>
+<div class="boxes">
+<select id="from" aria-label="From"></select><span></span><select id="to" aria-label="To"></select>
+<label id="drop" class="big"><input type="file" id="pick" multiple><strong id="dt"></strong><span id="names"></span></label>
+<span class="arrow" aria-hidden="true">→</span>
+<div class="big" id="out"><span id="empty">Your converted file appears here</span><div id="list"></div></div>
+</div>
+</main>
+<footer><p>Editable Word keeps the text only. “Looks the same” keeps the page design as pictures.</p></footer>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/lamejs/1.2.1/lame.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.0/dist/purify.min.js"></script>
+<script>
+let downloads;
+const ready=(async()=>{try{downloads=window.claude?await claude.use("downloads"):null}catch(e){downloads=null}})();
+const $=id=>document.getElementById(id);
+
+const PIC="png,jpg,jpeg,webp,gif,bmp,avif",XL="xlsx,xls,xlsm,ods,csv";
+const MODES=[
+  ["PDF","pdf",["Word (editable text)","Word (looks the same)","Excel (xlsx)","Text (txt)","Pictures (png)","Pictures (jpg)"]],
+  ["Word","docx",["PDF","Text (txt)","Web page (html)"]],
+  ["Excel or CSV",XL,["PDF","Word (docx)","Excel (xlsx)","CSV","JSON"]],
+  ["Access","accdb,mdb",["Excel (xlsx)","PDF","Word (docx)","CSV","JSON"]],
+  ["Picture",PIC,["PDF","PNG","JPG","WEBP"]],
+  ["Text","txt,md",["PDF","Word (docx)"]],
+  ["Music","mp3,wav,m4a,aac,ogg,flac",["MP3"]]
+];
+let mode;
+function options(f){
+  return mode[1].split(",").includes(f.name.split(".").pop().toLowerCase())?mode[2]:[];
+}
+async function pdfOpen(f){return pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise}
+async function getText(f){
+  const e=f.name.split(".").pop().toLowerCase();
+  if(e==="docx")return(await mammoth.extractRawText({arrayBuffer:await f.arrayBuffer()})).value;
+  if(e!=="pdf")return f.text();
+  const d=await pdfOpen(f);let out="";
+  for(let i=1;i<=d.numPages;i++){
+    const c=await(await d.getPage(i)).getTextContent();
+    out+=c.items.map(x=>x.str+(x.hasEOL?"\n":"")).join("")+"\n\n";
+  }
+  if(!out.trim())throw Error("No text found. This looks like a scanned document.");
+  return out;
+}
+const blobOf=(c,t)=>new Promise((ok,no)=>c.toBlob(b=>b&&b.type===t?ok(b):no(Error("This browser cannot make that format.")),t,.92));
+async function image(f,to){
+  const im=await createImageBitmap(f),c=document.createElement("canvas");
+  c.width=im.width;c.height=im.height;
+  const g=c.getContext("2d");
+  if(to==="JPG"||to==="PDF"){g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height)}
+  g.drawImage(im,0,0);
+  if(to==="PDF"){
+    const p=new jspdf.jsPDF({unit:"px",format:[c.width,c.height],orientation:c.width>c.height?"l":"p",hotfixes:["px_scaling"]});
+    p.addImage(c.toDataURL("image/jpeg",.92),"JPEG",0,0,c.width,c.height);
+    return p.output("blob");
+  }
+  return blobOf(c,{PNG:"image/png",JPG:"image/jpeg",WEBP:"image/webp"}[to]);
+}
+async function mp3(f){
+  const ac=new AudioContext();
+  let a;
+  try{a=await ac.decodeAudioData(await f.arrayBuffer())}
+  catch(e){throw Error("This browser cannot read the sound in this file, or it has none.")}
+  finally{ac.close()}
+  const n=Math.min(2,a.numberOfChannels),enc=new lamejs.Mp3Encoder(n,a.sampleRate,192),parts=[];
+  const pcm=[...Array(n)].map((_,i)=>Int16Array.from(a.getChannelData(i),v=>Math.max(-1,Math.min(1,v))*32767));
+  for(let i=0;i<a.length;i+=1152){
+    const b=enc.encodeBuffer(...pcm.map(p=>p.subarray(i,i+1152)));
+    if(b.length)parts.push(new Uint8Array(b));
+    if(i%(1152*200)===0)await new Promise(r=>setTimeout(r));
+  }
+  parts.push(new Uint8Array(enc.flush()));
+  return new Blob(parts,{type:"audio/mpeg"});
+}
+const esc=v=>String(v??"").replace(/[&<>"]/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[m]));
+async function renderPdf(blocks,say){
+  const p=new jspdf.jsPDF({unit:"pt",format:"a4"}),box=document.createElement("div");
+  box.style.cssText="position:absolute;left:-99999px;top:0;width:700px;background:#fff;color:#000;font:14px/1.5 sans-serif";
+  document.body.append(box);
+  let y=40,n=0;
+  try{
+    for(const h of blocks){
+      say("Building PDF, part "+(++n)+" of "+blocks.length);
+      box.innerHTML="<style>.b{display:flow-root}.b img{max-width:100%}.b table{border-collapse:collapse}.b td{border:1px solid #999;padding:2px 6px}</style><div class=b>"+DOMPurify.sanitize(h)+"</div>";
+      const el=box.lastChild;el.style.width=Math.max(700,el.scrollWidth)+"px";
+      await Promise.all([...el.querySelectorAll("img")].map(i=>i.decode().catch(()=>{})));
+      if(!el.offsetHeight)continue;
+      const c=await html2canvas(el,{scale:2,backgroundColor:"#fff"}),k=515/c.width,max=Math.floor(762/k);
+      if(y+Math.min(c.height,max)*k>802){p.addPage();y=40}
+      for(let t=0;t<c.height;t+=max){
+        if(t){p.addPage();y=40}
+        const part=document.createElement("canvas");part.width=c.width;part.height=Math.min(max,c.height-t);
+        part.getContext("2d").drawImage(c,0,-t);
+        p.addImage(part.toDataURL("image/jpeg",.92),"JPEG",40,y,515,part.height*k);
+        y+=part.height*k;
+      }
+    }
+  }finally{box.remove()}
+  return p.output("blob");
+}
+async function tables(f){
+  const e=f.name.split(".").pop().toLowerCase(),data=await f.arrayBuffer();
+  if(e==="accdb"||e==="mdb"){
+    const[m,b]=await Promise.all([import("https://cdn.jsdelivr.net/npm/mdb-reader@3.0.0/+esm"),import("https://cdn.jsdelivr.net/npm/buffer@6.0.3/+esm")]);
+    window.Buffer=b.Buffer;
+    const db=new m.default(b.Buffer.from(data));
+    return db.getTableNames().map(name=>{
+      const t=db.getTable(name),cols=t.getColumnNames();
+      return{name,rows:[cols,...t.getData().map(r=>cols.map(c=>{const v=r[c];return v instanceof Uint8Array?"(file)":typeof v==="bigint"?String(v):v&&typeof v==="object"&&!(v instanceof Date)?JSON.stringify(v):v}))]};
+    });
+  }
+  const w=e==="csv"?XLSX.read(await f.text(),{type:"string",raw:true}):XLSX.read(data,{cellDates:true});
+  return w.SheetNames.map(name=>({name,rows:XLSX.utils.sheet_to_json(w.Sheets[name],{header:1,defval:""})}));
+}
+function workbook(ts){
+  const w=XLSX.utils.book_new(),used=new Set();
+  ts.forEach((t,i)=>{
+    let n=t.name.replace(/[\\\/?*\[\]:]/g," ").slice(0,28)||"Sheet";
+    if(used.has(n.toLowerCase()))n+=" "+i;
+    used.add(n.toLowerCase());
+    XLSX.utils.book_append_sheet(w,XLSX.utils.aoa_to_sheet(t.rows),n);
+  });
+  return new Blob([XLSX.write(w,{type:"array",bookType:"xlsx"})]);
+}
+async function fromTables(ts,to,out,say){
+  if(!ts.length)throw Error("No tables found in this file.");
+  if(to.startsWith("Excel"))return[out(workbook(ts),"xlsx")];
+  if(to==="CSV")return ts.map(t=>out(new Blob(["\ufeff"+XLSX.utils.sheet_to_csv(XLSX.utils.aoa_to_sheet(t.rows))]),"csv",ts.length>1?"-"+t.name:""));
+  if(to==="JSON")return[out(new Blob([JSON.stringify(Object.fromEntries(ts.map(t=>[t.name,t.rows])),null,1)]),"json")];
+  if(to==="PDF"){
+    const blocks=[];
+    ts.forEach(t=>{for(let i=0;i<t.rows.length;i+=25)blocks.push((i?"":"<h3>"+esc(t.name)+"</h3>")+"<table>"+t.rows.slice(i,i+25).map(r=>"<tr>"+r.map(v=>"<td>"+esc(v)+"</td>").join("")+"</tr>").join("")+"</table>")});
+    return[out(await renderPdf(blocks,say),"pdf")];
+  }
+  const{Document,Packer,Paragraph,Table,TableRow,TableCell}=docx;
+  const children=ts.flatMap(t=>{
+    const cols=t.rows.reduce((a,r)=>Math.max(a,r.length),0);
+    return[new Paragraph({text:t.name,heading:"Heading1"}),...(cols?[new Table({rows:t.rows.map(r=>new TableRow({children:Array.from({length:cols},(_,i)=>new TableCell({children:[new Paragraph(String(r[i]??""))]}))}))})]:[])];
+  });
+  return[out(await Packer.toBlob(new Document({sections:[{children}]})),"docx")];
+}
+async function convert(f,to,say){
+  const base=f.name.replace(/\.[^.]+$/,""),e=f.name.split(".").pop().toLowerCase();
+  const out=(blob,ext,n="")=>({name:base+n+"."+ext,blob});
+  if(to==="MP3")return[out(await mp3(f),"mp3")];
+  if(["xlsx","xls","xlsm","ods","csv","accdb","mdb"].includes(e))return fromTables(await tables(f),to,out,say);
+  if(e==="docx"&&(to==="PDF"||to.startsWith("Web"))){
+    const h=(await mammoth.convertToHtml({arrayBuffer:await f.arrayBuffer()})).value;
+    if(to!=="PDF")return[out(new Blob(['<meta charset="utf-8">'+DOMPurify.sanitize(h)]),"html")];
+    const t=document.createElement("template");t.innerHTML=DOMPurify.sanitize(h);
+    return[out(await renderPdf([...t.content.children].map(x=>x.outerHTML),say),"pdf")];
+  }
+  if(to==="Word (looks the same)"){
+    const{Document,Packer,Paragraph,ImageRun}=docx,d=await pdfOpen(f),sections=[];
+    for(let i=1;i<=d.numPages;i++){
+      say("Page "+i+" of "+d.numPages);
+      const pg=await d.getPage(i),vp=pg.getViewport({scale:2}),c=document.createElement("canvas");
+      c.width=vp.width;c.height=vp.height;
+      await pg.render({canvasContext:c.getContext("2d"),viewport:vp}).promise;
+      const w=vp.width/2,h=vp.height/2;
+      sections.push({properties:{page:{size:{width:w*20,height:h*20},margin:{top:0,bottom:0,left:0,right:0}}},children:[new Paragraph({children:[new ImageRun({data:await(await blobOf(c,"image/jpeg")).arrayBuffer(),transformation:{width:w*1.31,height:h*1.31}})]})]});
+    }
+    return[out(await Packer.toBlob(new Document({sections})),"docx")];
+  }
+  if(to.startsWith("Pictures")){
+    const x=to.includes("png")?"png":"jpg",d=await pdfOpen(f),res=[];
+    for(let i=1;i<=d.numPages;i++){
+      say("Page "+i+" of "+d.numPages);
+      const p=await d.getPage(i),vp=p.getViewport({scale:2}),c=document.createElement("canvas");
+      c.width=vp.width;c.height=vp.height;
+      await p.render({canvasContext:c.getContext("2d"),viewport:vp}).promise;
+      res.push(out(await blobOf(c,x==="png"?"image/png":"image/jpeg"),x,"-page"+i));
+    }
+    return res;
+  }
+  if(PIC.split(",").includes(e))return[out(await image(f,to),to.toLowerCase())];
+  const text=await getText(f);
+  if(to.startsWith("Excel"))return[out(workbook([{name:"PDF text",rows:text.split("\n").map(l=>[l])}]),"xlsx")];
+  if(to.startsWith("Text"))return[out(new Blob([text]),"txt")];
+  if(to.startsWith("Word")){
+    const{Document,Packer,Paragraph}=docx;
+    const d=new Document({sections:[{children:text.split(/\r?\n/).map(l=>new Paragraph(l))}]});
+    return[out(await Packer.toBlob(d),"docx")];
+  }
+  if(/[^\x00-\xff]/.test(text)){
+    const l=text.split(/\r?\n/),blocks=[];
+    for(let i=0;i<l.length;i+=20)blocks.push('<div style="white-space:pre-wrap">'+esc(l.slice(i,i+20).join("\n"))+"</div>");
+    return[out(await renderPdf(blocks,say),"pdf")];
+  }
+  const p=new jspdf.jsPDF({unit:"pt",format:"a4"});let y=60;
+  for(const l of p.setFontSize(11).splitTextToSize(text.replace(/\t/g,"    "),495)){
+    if(y>790){p.addPage();y=60}
+    p.text(l,50,y);y+=15;
+  }
+  return[out(p.output("blob"),"pdf")];
+}
+async function save(o,status){
+  await ready;
+  if(downloads){
+    try{await downloads.save({filename:o.name,data:o.blob});status.textContent="Saved "+o.name}
+    catch(e){status.textContent=e.code==="declined"?"Save cancelled.":"Could not save here. Try opening this page in another browser."}
+  }else if(!window.claude){
+    const a=document.createElement("a");a.href=URL.createObjectURL(o.blob);a.download=o.name;a.click();
+  }else status.textContent="Saving is not available in this view.";
+}
+function add(f){
+  const el=(t,x)=>{const n=document.createElement(t);if(x)n.textContent=x;return n};
+  const card=el("div"),row=el("div"),res=el("div"),status=el("p"),opts=options(f);
+  card.className="f";row.className=res.className="row";
+  card.append(el("strong",f.name),row,status,res);
+  if(!opts.length)status.textContent="This file does not match "+mode[0]+". Change the From box.";
+  else{
+    const b=el("button","Convert");
+    row.append(b);
+    const from=mode;
+    b.onclick=async()=>{
+      if(mode!==from){status.textContent="This file is "+from[0]+". Set From back to "+from[0]+", or add the file again.";return}
+      b.disabled=true;res.textContent="";status.textContent="Converting…";
+      try{
+        const out=await convert(f,$("to").value,t=>status.textContent=t);
+        status.textContent="Ready.";
+        out.forEach(o=>{const x=el("button","Save "+o.name);x.onclick=()=>save(o,status);res.append(x)});
+      }catch(e){status.textContent=e.message||"Conversion failed."}
+      b.disabled=false;
+    };
+  }
+  $("list").prepend(card);
+  $("names").textContent+=f.name+"\n";
+}
+const d=$("drop");
+function pickFrom(){
+  mode=MODES[$("from").value];
+  $("to").replaceChildren(...mode[2].map(x=>new Option(x)));
+  $("pick").accept=mode[1].split(",").map(x=>"."+x).join(",");
+  $("dt").textContent="Tap to add your "+mode[0]+" file";
+  $("list").textContent="";
+  $("names").textContent="";
+}
+MODES.forEach((m,i)=>$("from").add(new Option(m[0],i)));
+$("from").onchange=pickFrom;
+pickFrom();
+function theme(t){
+  document.documentElement.dataset.theme=t;
+  $("theme").textContent=t==="dark"?"Light mode":"Dark mode";
+}
+let saved;try{saved=localStorage.getItem("theme")}catch(e){}
+theme(saved==="dark"?"dark":"light");
+$("theme").onclick=()=>{
+  const t=document.documentElement.dataset.theme==="dark"?"light":"dark";
+  theme(t);try{localStorage.setItem("theme",t)}catch(e){}
+};
+$("pick").onchange=e=>{[...e.target.files].forEach(add);e.target.value=""};
+d.ondragover=e=>{e.preventDefault();d.classList.add("on")};
+d.ondragleave=()=>d.classList.remove("on");
+d.ondrop=e=>{e.preventDefault();d.classList.remove("on");if(mode)[...e.dataTransfer.files].forEach(add)};
+</script>
+</body>
+</html>
